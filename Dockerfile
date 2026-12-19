@@ -1,40 +1,7 @@
-# ---- Vendor ----
-FROM composer:2 AS vendor
+# ---- Base ----
+FROM dunglas/frankenphp:1-php8.5 AS base
 
-WORKDIR /app
-
-COPY composer.json composer.lock ./
-
-RUN composer install \
-    --no-dev \
-    --no-scripts \
-    --no-interaction \
-    --prefer-dist \
-    --no-progress \
-    --optimize-autoloader
-
-# ---- Assets ----
-FROM node:22-alpine AS assets
-
-WORKDIR /app
-
-COPY package.json package-lock.json ./
-
-RUN npm ci
-
-COPY vite.config.js ./
-COPY resources ./resources
-COPY public ./public
-
-RUN npm run build
-
-# ---- Runtime ----
-FROM dunglas/frankenphp:php8.4
-
-ENV TZ=Asia/Jakarta \
-    SERVER_NAME=:80 \
-    APP_ENV=production \
-    APP_DEBUG=false
+ENV TZ=Asia/Jakarta
 
 RUN install-php-extensions \
         pdo_mysql \
@@ -49,6 +16,47 @@ RUN install-php-extensions \
     && echo $TZ > /etc/timezone
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+# ---- Vendor ----
+FROM base AS vendor
+
+ENV COMPOSER_ALLOW_SUPERUSER=1
+
+WORKDIR /app
+
+COPY composer.json composer.lock ./
+
+RUN composer install \
+    --no-dev \
+    --no-scripts \
+    --no-autoloader \
+    --no-interaction \
+    --prefer-dist \
+    --no-progress
+
+# ---- Assets ----
+FROM node:22-alpine AS assets
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+
+RUN npm ci
+
+COPY --from=vendor /app/vendor ./vendor
+COPY vite.config.js ./
+COPY resources ./resources
+COPY public ./public
+
+RUN npm run build
+
+# ---- Runtime ----
+FROM base
+
+ENV SERVER_NAME=:80 \
+    APP_ENV=production \
+    APP_DEBUG=false \
+    COMPOSER_ALLOW_SUPERUSER=1
 
 RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
     && printf '%s\n' \
@@ -77,7 +85,7 @@ COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=5 \
-    CMD php -r '$c = @file_get_contents("http://127.0.0.1/up"); exit($c === false ? 1 : 0);' 
+    CMD php -r '$c = @file_get_contents("http://127.0.0.1/up"); exit($c === false ? 1 : 0);'
 
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["frankenphp", "run", "--config", "/etc/frankenphp/Caddyfile"]
