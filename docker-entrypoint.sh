@@ -35,32 +35,57 @@ done
 log "Database siap."
 
 if [ "$ROLE" = "app" ]; then
-    HAS_DATA=$(php -r '
+    STATE=$(php -r '
+        $dsn = "mysql:host=".getenv("DB_HOST").";port=".getenv("DB_PORT").";dbname=".getenv("DB_DATABASE");
         try {
-            $pdo = new PDO(
-                "mysql:host=".getenv("DB_HOST").";port=".getenv("DB_PORT").";dbname=".getenv("DB_DATABASE"),
-                getenv("DB_USERNAME"),
-                getenv("DB_PASSWORD")
-            );
-            $rows = $pdo->query("SELECT COUNT(*) FROM migrations")->fetchColumn();
-            echo $rows > 0 ? "yes" : "no";
+            $pdo = new PDO($dsn, getenv("DB_USERNAME"), getenv("DB_PASSWORD"));
         } catch (Throwable $e) {
-            echo "no";
+            echo "migrate seed";
+            exit;
         }
+
+        $count = function (PDO $pdo, string $table): ?int {
+            try {
+                return (int) $pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn();
+            } catch (Throwable $e) {
+                return null;
+            }
+        };
+
+        $migrations = $count($pdo, "migrations");
+        $users = $count($pdo, "users");
+
+        echo ($migrations === null || $migrations === 0) ? "migrate " : "";
+        echo ($users === null || $users === 0) ? "seed" : "";
     ')
 
-    if [ "$HAS_DATA" = "no" ]; then
-        log "Database masih kosong: menjalankan migrate + seed."
-        php artisan migrate --force --seed --no-interaction
-    else
-        log "Database sudah berisi data: seed dilewati."
-        if [ "$AUTO_MIGRATE" = "true" ]; then
-            log "AUTO_MIGRATE=true: menjalankan migrasi yang tertunda."
+    case "$STATE" in
+        *migrate*)
+            log "Belum ada migrasi yang tercatat: menjalankan migrate."
             php artisan migrate --force --no-interaction
-        else
-            log "AUTO_MIGRATE=false: migrasi dilewati."
-        fi
-    fi
+            ;;
+        *)
+            if [ "$AUTO_MIGRATE" = "true" ]; then
+                log "AUTO_MIGRATE=true: menjalankan migrasi yang tertunda."
+                php artisan migrate --force --no-interaction
+            else
+                log "AUTO_MIGRATE=false: migrasi dilewati."
+            fi
+            ;;
+    esac
+
+    case "$STATE" in
+        *seed*)
+            log "Tabel users masih kosong: menjalankan seeder."
+            if ! php artisan db:seed --force --no-interaction; then
+                log "Seeder gagal. Perbaiki sebabnya, lalu jalankan: php artisan db:seed --force"
+                exit 1
+            fi
+            ;;
+        *)
+            log "Data pengguna sudah ada: seeder dilewati."
+            ;;
+    esac
 
     php artisan storage:link --force >/dev/null 2>&1 || true
 fi

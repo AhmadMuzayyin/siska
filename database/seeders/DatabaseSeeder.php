@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Enums\SemesterType;
 use App\Enums\UserRole;
 use App\Models\KategoriNilaiHarian;
 use App\Models\Lembaga;
@@ -10,6 +11,7 @@ use App\Models\Setting;
 use App\Models\TahunAkademik;
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Carbon;
 
 class DatabaseSeeder extends Seeder
 {
@@ -33,26 +35,50 @@ class DatabaseSeeder extends Seeder
             'google_maps_url' => 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3959.922616837216!2d113.6832844757407!3d-7.018382168753321!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x2dd9dc6227720e73%3A0xa475564987ce7704!2sARROQY!5e0!3m2!1sid!2sid!4v1786813851495!5m2!1sid!2sid',
         ]);
 
-        $admin = User::factory()->create([
-            'name' => 'Administrator',
-            'email' => 'admin@admin.com',
-            'role' => UserRole::Admin,
-        ]);
+        $admin = User::query()->firstOrCreate(
+            ['email' => 'admin@admin.com'],
+            [
+                'name' => 'Administrator',
+                'role' => UserRole::Admin,
+                'password' => 'password',
+                'email_verified_at' => now(),
+            ]
+        );
 
         $lembagaDefault = Lembaga::query()->firstOrCreate(['kode' => 'MDTA-01'], [
             'nama' => 'MDTA ARROQY',
             'is_active' => true,
         ]);
 
-        $tahunAkademik = TahunAkademik::factory()->create();
+        $tahunMulai = now()->month >= 7 ? now()->year : now()->year - 1;
 
-        $semesterGanjil = Semester::factory()->for($tahunAkademik)->create([
-            'tipe' => 'ganjil',
+        $tahunAkademik = TahunAkademik::query()->firstOrCreate([
+            'nama' => $tahunMulai.'/'.($tahunMulai + 1),
         ]);
 
-        $semesterGenap = Semester::factory()->for($tahunAkademik)->active()->create([
-            'tipe' => 'genap',
-        ]);
+        $semesterGanjil = Semester::query()->firstOrCreate(
+            [
+                'tahun_akademik_id' => $tahunAkademik->id,
+                'tipe' => SemesterType::Ganjil,
+            ],
+            [
+                'mulai' => Carbon::create($tahunMulai, 7, 1),
+                'selesai' => Carbon::create($tahunMulai, 12, 31),
+                'is_aktif' => false,
+            ]
+        );
+
+        $semesterGenap = Semester::query()->firstOrCreate(
+            [
+                'tahun_akademik_id' => $tahunAkademik->id,
+                'tipe' => SemesterType::Genap,
+            ],
+            [
+                'mulai' => Carbon::create($tahunMulai + 1, 1, 1),
+                'selesai' => Carbon::create($tahunMulai + 1, 6, 30),
+                'is_aktif' => true,
+            ]
+        );
 
         // Seed default Dynamic Daily Grade Categories for SAW
         KategoriNilaiHarian::query()->firstOrCreate(['kode' => 'KNH-001'], [
