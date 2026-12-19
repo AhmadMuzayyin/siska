@@ -1,5 +1,5 @@
 # ---- Base ----
-FROM dunglas/frankenphp:1-php8.5 AS base
+FROM dunglas/frankenphp:1-php8.5-alpine AS base
 
 ENV TZ=Asia/Jakarta
 
@@ -12,15 +12,16 @@ RUN install-php-extensions \
         exif \
         pcntl \
         opcache \
-    && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime \
+    && apk add --no-cache tzdata \
+    && cp /usr/share/zoneinfo/$TZ /etc/localtime \
     && echo $TZ > /etc/timezone
-
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 # ---- Vendor ----
 FROM base AS vendor
 
 ENV COMPOSER_ALLOW_SUPERUSER=1
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /app
 
@@ -33,6 +34,12 @@ RUN composer install \
     --no-interaction \
     --prefer-dist \
     --no-progress
+
+COPY . .
+
+RUN composer dump-autoload --no-dev --optimize --classmap-authoritative \
+    && find vendor -type d \( -name tests -o -name test -o -name Tests -o -name docs -o -name doc -o -name examples -o -name .github \) -prune -exec rm -rf {} + \
+    && find vendor -type f \( -name '*.md' -o -name 'phpunit.xml*' -o -name '.php-cs-fixer*' -o -name '*.dist' \) -delete
 
 # ---- Assets ----
 FROM node:22-alpine AS assets
@@ -55,8 +62,7 @@ FROM base
 
 ENV SERVER_NAME=:80 \
     APP_ENV=production \
-    APP_DEBUG=false \
-    COMPOSER_ALLOW_SUPERUSER=1
+    APP_DEBUG=false
 
 RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
     && printf '%s\n' \
@@ -73,12 +79,12 @@ RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
 
 WORKDIR /app
 
-COPY --from=vendor /app/vendor ./vendor
 COPY . .
+COPY --from=vendor /app/vendor ./vendor
+COPY --from=vendor /app/bootstrap/cache ./bootstrap/cache
 COPY --from=assets /app/public/build ./public/build
 
-RUN composer dump-autoload --no-dev --optimize --classmap-authoritative \
-    && mkdir -p storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+RUN mkdir -p storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
