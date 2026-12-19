@@ -90,7 +90,7 @@ RUN mkdir -p storage/app/public storage/framework/cache/data storage/framework/s
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=5 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=180s --retries=5 \
     CMD php -r '$c = @file_get_contents("http://127.0.0.1/up"); exit($c === false ? 1 : 0);'
 
 ENTRYPOINT ["docker-entrypoint.sh"]
