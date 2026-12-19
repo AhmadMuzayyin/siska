@@ -72,7 +72,7 @@ services:
     networks:
       - proxy
     ports:
-      - "127.0.0.1:${APP_PORT:-8000}:80"
+      - "127.0.0.1:${APP_PORT:-1231}:80"
 
   siska-queue:
     build: *siska-build
